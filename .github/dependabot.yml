@@ -1,0 +1,13 @@
+version: 2
+# Xcode-managed Swift packages can't be scanned by Dependabot (no
+# Package.swift manifest), so only the GitHub Actions workflows are
+# kept up to date here.
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "14:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 3
