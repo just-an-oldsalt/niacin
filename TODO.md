@@ -20,7 +20,6 @@ Still outstanding:
 
 - **Runtime verification on macOS 27** — compiling against the SDK does not exercise `IOPMAssertionCreateWithName`, the App Sandbox profile, or the loopback MCP listener. Needs the app actually running on a 27 install or VM. (S)
 - **Swift 6 language mode** — `SWIFT_VERSION` is still 5.0 while the code already uses `@Observable`, `@MainActor` and `nonisolated(unsafe)`. Building with `SWIFT_VERSION=6` today gives **one error** (`ManagedPreferences.swift:20` — main-actor-isolated default value in a `nonisolated(unsafe)` context) plus a contained cluster of warnings in `PolicyWatcher.swift`, where the kqueue `DispatchSource` closures touch main-actor state. Bounded, one-sitting work. (M)
-- **Pin the CI toolchain** — `.github/workflows/ci.yml` rides `macos-latest`, which will roll to Xcode 27 without warning. Pin explicitly so the toolchain bump is a deliberate commit. (S)
 
 ---
 
@@ -106,6 +105,7 @@ For the release notes:
 - ★ **Custom menu bar glyph** — replaces the `cup.and.saucer` SF Symbols with a vitamin-capsule mark: outlined when idle, filled when holding the system awake. Vector PDF template images, regenerable via `scripts/generate-menubar-glyphs.swift`. The error state deliberately stays on the system warning symbol.
 - **Fixed: `sweepOrphanCaffeinate` failed on every launch** — the launch-time sweep shelled out to `/bin/sh`, which App Sandbox has forbidden since v2.1, so it errored every time. It was also wrong on its own terms: it would have killed the user's own `caffeinate` processes. Removed — IOKit assertions release with the process, which is why `caffeinate` was dropped in the first place.
 - **Fixed: the test target hadn't compiled since v2.1** — `niacinTests` still referenced `ManagedPreferences.disableAutoUpdate`, removed with Sparkle, so CI was red on `main` and no test had run since. Obsolete test removed.
+- **Fixed: CI could never run on GitHub** — runners hold no signing identity, so the project's automatic signing against team 346JJCHZP7 failed every build with `No signing certificate "Mac Development" found`. It was masked by the test target not compiling: CI died earlier, at the compile step, and never reached signing. Now builds ad-hoc signed (the sandbox entitlement still applies, which several tests depend on), with the runner image and Xcode pinned so a `macos-latest` roll to Xcode 27 can't silently change the SDK.
 - **Fixed: power-assertion tests were passing vacuously** — the test helpers shelled out to `pmset -g assertions` (same sandbox block as above), so they saw empty output: positive assertions failed and, worse, negative ones passed for the wrong reason. Replaced with in-process `IOPMCopyAssertionsByProcess`.
 
 ## Shipped in v2.1 (for the changelog)
