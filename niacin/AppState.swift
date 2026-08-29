@@ -88,6 +88,25 @@ final class AppState {
         return durations
     }
 
+    // The duration used for the automatic activation when `activateOnLaunch`
+    // fires. Managed value wins over the user's pick; either way the result is
+    // validated against `availableDurations`, so a duration that policy has
+    // since forbidden degrades to the longest still-permitted option rather
+    // than silently exceeding the cap. nil when policy permits nothing at all.
+    var launchActivationDuration: ActivationDuration? {
+        let permitted = availableDurations
+        guard !permitted.isEmpty else { return nil }
+
+        let configured = ManagedPreferences.launchActivationSeconds
+            ?? (UserDefaults.standard.object(forKey: "launchActivationSeconds") as? Int)
+        guard let configured else { return permitted.first }
+
+        let wanted: ActivationDuration = configured <= 0
+            ? .indefinite
+            : ActivationDuration(seconds: configured)
+        return permitted.contains(wanted) ? wanted : permitted.first
+    }
+
     func activate(duration: ActivationDuration) {
         guard ManagedPreferences.isEnabled else {
             log.warning("activate blocked — app disabled by policy")
@@ -139,14 +158,14 @@ final class AppState {
         guard !hasLaunched else { return }
         hasLaunched = true
 
-        sweepOrphanCaffeinate()
+        LaunchAtLogin.reconcile()
         refreshMCPServer()
 
         let shouldActivate = ManagedPreferences.activateOnLaunch
             ?? UserDefaults.standard.bool(forKey: "activateOnLaunch")
-        if shouldActivate && ManagedPreferences.isEnabled, let first = availableDurations.first {
-            auditLog.info("activation: source=launch duration=\(first.displayTitle, privacy: .public)")
-            activate(duration: first)
+        if shouldActivate && ManagedPreferences.isEnabled, let launch = launchActivationDuration {
+            auditLog.info("activation: source=launch duration=\(launch.displayTitle, privacy: .public)")
+            activate(duration: launch)
         }
 
         NotificationCenter.default.addObserver(
@@ -248,28 +267,6 @@ final class AppState {
             tooltipText = String(localized: "Niacin — Active for MCP")
         } else {
             tooltipText = String(localized: "Niacin — Inactive")
-        }
-    }
-
-    // One-shot cleanup for users upgrading from pre-v1.7 builds. Older
-    // versions spawned `caffeinate` children that survived parent death and
-    // leaked power assertions across crashes / updates / Force Quits. We kill
-    // any caffeinates still parented to launchd (PID 1) — those are orphans by
-    // definition. Caffeinates the user spawned themselves in a terminal have
-    // the shell as parent and are left alone.
-    //
-    // From v1.7 onwards Niacin doesn't spawn caffeinate at all, so this only
-    // matters during the upgrade transition. Safe to remove in a later release.
-    private func sweepOrphanCaffeinate() {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/bin/sh")
-        task.arguments = ["-c", "pgrep -P 1 -x caffeinate | xargs -r kill 2>/dev/null"]
-        do {
-            try task.run()
-            task.waitUntilExit()
-            log.info("orphan caffeinate sweep complete (status \(task.terminationStatus, privacy: .public))")
-        } catch {
-            log.error("orphan caffeinate sweep failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -418,12 +415,13 @@ final class AppState {
         policyRevision += 1
         log.info("policyRevision=\(self.policyRevision, privacy: .public) isActive=\(self.preventer.isActive, privacy: .public) isEnabled=\(ManagedPreferences.isEnabled, privacy: .public)")
         refreshMCPServer()
+        LaunchAtLogin.reconcile()
 
         guard preventer.isActive else { return }
 
         // Only interrupt the running session if the new policy is incompatible
         // with it. A compatible change (e.g. lock icons, allowUserToDisable
-        // flipping) leaves caffeinate running.
+        // flipping) leaves the assertions in place.
         if let reason = sessionIncompatibilityReason() {
             log.info("deactivating running session: \(reason, privacy: .public)")
             preventer.deactivate()

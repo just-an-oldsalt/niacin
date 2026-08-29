@@ -1,6 +1,27 @@
 import Testing
 import Foundation
+import IOKit.pwr_mgt
 @testable import niacin
+
+// Power assertions currently held by this process, as raw IOKit type strings
+// (e.g. "PreventUserIdleSystemSleep").
+//
+// This deliberately uses IOPMCopyAssertionsByProcess rather than shelling out
+// to `pmset -g assertions`: since v2.1 the app — and therefore the test host
+// that loads it — runs inside the App Sandbox, which forbids spawning
+// /usr/bin/pmset. The subprocess silently produced no output, which made the
+// positive assertions here fail and, worse, made the negative ones pass
+// vacuously.
+@MainActor
+func heldAssertionTypes() -> [String] {
+    var byProcess: Unmanaged<CFDictionary>?
+    guard IOPMCopyAssertionsByProcess(&byProcess) == kIOReturnSuccess,
+          let dict = byProcess?.takeRetainedValue() as? [NSNumber: [[String: Any]]]
+    else { return [] }
+
+    let pid = NSNumber(value: ProcessInfo.processInfo.processIdentifier)
+    return (dict[pid] ?? []).compactMap { $0[kIOPMAssertionTypeKey as String] as? String }
+}
 
 // MARK: - ActivationDuration
 
@@ -203,21 +224,49 @@ struct ManagedPreferencesTests {
         }
     }
 
-    @Test func disableAutoUpdateDefaultsToFalseAndHonoursPlist() {
+    @Test func launchAtLoginIsNilUnlessManaged() {
         let dir = Self.makeTempDir()
         defer { Self.cleanup(dir) }
         let plist = dir.appendingPathComponent("p.plist")
 
-        // No key set → default false (auto-updates allowed).
+        // Unset → nil, meaning user-controlled (and defaulted on at runtime).
         Self.write([:], to: plist)
         Self.withPaths([plist.path]) {
-            #expect(ManagedPreferences.disableAutoUpdate == false)
+            #expect(ManagedPreferences.launchAtLogin == nil)
         }
 
-        // Explicit true → MDM-locked, auto-updates disabled.
-        Self.write(["disableAutoUpdate": true], to: plist)
+        // Explicit false → IT forces the login item off fleet-wide.
+        Self.write(["launchAtLogin": false], to: plist)
         Self.withPaths([plist.path]) {
-            #expect(ManagedPreferences.disableAutoUpdate == true)
+            #expect(ManagedPreferences.launchAtLogin == false)
+        }
+
+        // Explicit true → IT forces it on and the toggle locks.
+        Self.write(["launchAtLogin": true], to: plist)
+        Self.withPaths([plist.path]) {
+            #expect(ManagedPreferences.launchAtLogin == true)
+        }
+    }
+
+    @Test func launchActivationSecondsIsNilUnlessManaged() {
+        let dir = Self.makeTempDir()
+        defer { Self.cleanup(dir) }
+        let plist = dir.appendingPathComponent("p.plist")
+
+        Self.write([:], to: plist)
+        Self.withPaths([plist.path]) {
+            #expect(ManagedPreferences.launchActivationSeconds == nil)
+        }
+
+        Self.write(["launchActivationSeconds": 1800], to: plist)
+        Self.withPaths([plist.path]) {
+            #expect(ManagedPreferences.launchActivationSeconds == 1800)
+        }
+
+        // 0 is the documented spelling of "indefinite".
+        Self.write(["launchActivationSeconds": 0], to: plist)
+        Self.withPaths([plist.path]) {
+            #expect(ManagedPreferences.launchActivationSeconds == 0)
         }
     }
 
@@ -239,24 +288,8 @@ struct ManagedPreferencesTests {
 @MainActor
 @Suite(.serialized)
 struct SleepPreventerTests {
-    private static func pmsetAssertionsForThisProcess() -> String {
-        // `pmset -g assertions` lists every process holding power assertions.
-        // We filter to lines that mention our exact PID so we don't pick up
-        // assertions held by a parallel test or by AppState.shared (which
-        // shares the same process but is exercised by AppStateIntegrationTests).
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-        task.arguments = ["-g", "assertions"]
-        let pipe = Pipe()
-        task.standardOutput = pipe
-        try? task.run()
-        task.waitUntilExit()
-        let output = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        let pid = ProcessInfo.processInfo.processIdentifier
-        return output
-            .components(separatedBy: "\n")
-            .filter { $0.contains("pid \(pid)(") }
-            .joined(separator: "\n")
+    private static func assertionTypesForThisProcess() -> [String] {
+        heldAssertionTypes()
     }
 
     @Test func indefiniteFullAwakeHoldsBothAssertions() {
@@ -268,7 +301,7 @@ struct SleepPreventerTests {
         #expect(preventer.activeUntil == nil)
         #expect(preventer.isAllowingDisplaySleep == false)
 
-        let held = Self.pmsetAssertionsForThisProcess()
+        let held = Self.assertionTypesForThisProcess()
         #expect(held.contains("PreventUserIdleSystemSleep"))
         #expect(held.contains("PreventUserIdleDisplaySleep"))
     }
@@ -281,7 +314,7 @@ struct SleepPreventerTests {
         #expect(preventer.isActive)
         #expect(preventer.isAllowingDisplaySleep == true)
 
-        let held = Self.pmsetAssertionsForThisProcess()
+        let held = Self.assertionTypesForThisProcess()
         #expect(held.contains("PreventUserIdleSystemSleep"))
         // Display assertion explicitly NOT held in this mode.
         #expect(!held.contains("PreventUserIdleDisplaySleep"))
@@ -296,7 +329,7 @@ struct SleepPreventerTests {
         #expect(preventer.activeUntil == nil)
         #expect(preventer.isAllowingDisplaySleep == false)
 
-        let held = Self.pmsetAssertionsForThisProcess()
+        let held = Self.assertionTypesForThisProcess()
         // Both Niacin assertions should be gone after deactivate.
         #expect(!held.contains("PreventUserIdleSystemSleep"))
         #expect(!held.contains("PreventUserIdleDisplaySleep"))
@@ -325,13 +358,10 @@ struct SleepPreventerTests {
 
         #expect(preventer.isAllowingDisplaySleep == true)
 
-        let held = Self.pmsetAssertionsForThisProcess()
+        let held = Self.assertionTypesForThisProcess()
         // Should be exactly one PreventUserIdleSystemSleep entry held by us,
         // not two stacked ones from leaked activation.
-        let systemCount = held
-            .components(separatedBy: "\n")
-            .filter { $0.contains("PreventUserIdleSystemSleep") }
-            .count
+        let systemCount = held.filter { $0 == "PreventUserIdleSystemSleep" }.count
         #expect(systemCount == 1)
     }
 }
@@ -460,22 +490,8 @@ struct AppStateIntegrationTests {
         body()
     }
 
-    private static func pmsetHoldsNiacinAssertion() -> Bool {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-        task.arguments = ["-g", "assertions"]
-        let pipe = Pipe()
-        task.standardOutput = pipe
-        try? task.run()
-        task.waitUntilExit()
-        let output = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        let pid = ProcessInfo.processInfo.processIdentifier
-        // Only consider lines that name our PID — pmset output may include
-        // assertions from other processes that we'd otherwise match.
-        return output
-            .components(separatedBy: "\n")
-            .filter { $0.contains("pid \(pid)(") }
-            .contains { $0.contains("PreventUserIdleSystemSleep") }
+    private static func holdsNiacinSystemAssertion() -> Bool {
+        heldAssertionTypes().contains("PreventUserIdleSystemSleep")
     }
 
     // Belt-and-braces: every test in this suite leaves AppState clean for
@@ -491,7 +507,62 @@ struct AppStateIntegrationTests {
             app.activate(duration: .minutes(5))
 
             #expect(app.preventer.isActive)
-            #expect(Self.pmsetHoldsNiacinAssertion())
+            #expect(Self.holdsNiacinSystemAssertion())
+        }
+    }
+
+    @Test func launchActivationDurationFallsBackWhenPolicyForbidsThePick() {
+        defer { Self.reset() }
+
+        // Unmanaged and unset → first available duration (indefinite).
+        Self.withPolicy([:]) {
+            #expect(AppState.shared.launchActivationDuration == .indefinite)
+        }
+
+        // Managed value that policy still permits is honoured.
+        Self.withPolicy(["launchActivationSeconds": 1800]) {
+            #expect(AppState.shared.launchActivationDuration == .minutes(30))
+        }
+
+        // Managed value exceeding maxDurationSeconds degrades to a permitted
+        // option rather than silently overrunning the cap.
+        Self.withPolicy([
+            "launchActivationSeconds": 7200,
+            "maxDurationSeconds": 900,
+            "allowIndefinite": false,
+        ]) {
+            let resolved = AppState.shared.launchActivationDuration
+            #expect(resolved != nil)
+            if let secs = resolved?.seconds {
+                #expect(secs <= 900)
+            } else {
+                Issue.record("expected a finite duration when allowIndefinite is false")
+            }
+        }
+    }
+
+    // The Settings picker tags its options with `availableDurations`, so the
+    // resolved value must always be one of them — otherwise SwiftUI has no
+    // matching tag and renders a blank selection.
+    @Test func launchActivationDurationIsAlwaysOneOfTheOfferedOptions() {
+        defer { Self.reset() }
+
+        let policies: [[String: Any]] = [
+            [:],
+            ["launchActivationSeconds": 0, "allowIndefinite": false],
+            ["launchActivationSeconds": 7200, "maxDurationSeconds": 900],
+            ["launchActivationSeconds": 1800, "allowedDurations": [300, 600]],
+        ]
+
+        for policy in policies {
+            Self.withPolicy(policy) {
+                let app = AppState.shared
+                guard let resolved = app.launchActivationDuration else {
+                    #expect(app.availableDurations.isEmpty)
+                    return
+                }
+                #expect(app.availableDurations.contains(resolved))
+            }
         }
     }
 
