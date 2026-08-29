@@ -92,7 +92,8 @@ Cross-cutting items that don't fit cleanly into one stream.
 
 ## Code health
 
-- (nothing pressing — Sparkle/sandbox tension dissolved in v2.1; Enterprise + MAS configurations now coexist in a single target via `MAS_BUILD` compilation condition.)
+- (nothing pressing — the Sparkle/sandbox tension dissolved in v2.1. Both distribution channels ship the *same* binary: one target, one `Release` configuration, one bundle ID, and no conditional compilation. They differ only in signing identity and distribution mechanism — `RELEASING.md` has this right. An earlier version of this note claimed the two coexisted via a `MAS_BUILD` compilation condition; there is no such condition, and `DEBUG` is the only one the project defines.)
+- Swift 6 language mode is tracked under **macOS 27 (Golden Gate) readiness** above, not here.
 
 ---
 
