@@ -11,16 +11,27 @@ permissions:
 jobs:
   test:
     name: Build & unit-test (macOS)
-    runs-on: macos-latest
+    runs-on: macos-26
 
     steps:
       - uses: actions/checkout@v4
+
+      # Pin the runner image and toolchain explicitly. `macos-latest` rolls to a
+      # new image and Xcode without warning — and with macOS 27 Golden Gate
+      # shipping, that roll would silently change the SDK we build against.
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_26.6.app
 
       - name: Show toolchain
         run: |
           xcodebuild -version
           swift --version
 
+      # GitHub runners hold no signing identity, so the project's automatic
+      # signing (team 346JJCHZP7) can't be satisfied. Ad-hoc signing is
+      # enough to launch the app as a test host, and the App Sandbox
+      # entitlement still applies — which matters, because several tests
+      # assert behaviour that only holds inside the sandbox.
       - name: Build & test
         run: |
           set -o pipefail
@@ -29,4 +40,8 @@ jobs:
             -scheme niacin \
             -configuration Debug \
             -destination 'platform=macOS' \
-            -skip-testing:niacinUITests
+            -skip-testing:niacinUITests \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=YES \
+            DEVELOPMENT_TEAM=""

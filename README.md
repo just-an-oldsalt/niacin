@@ -11,6 +11,7 @@ One sandboxed build, distributed two ways: as `.dmg` / `.pkg` from this repo's G
 ## Features
 
 - **Menu bar first** — lives in your menu bar, no Dock icon, no clutter
+- **Starts with your computer** — registers itself as a login item on first run via `SMAppService`; turn it off in Settings, or lock it either way from MDM
 - **Flexible sleep control** — choose between full awake, system-only awake, or lock prevention per activation
 - **Timed activations** — activate for 5 minutes up to indefinitely, or set a hard cap via policy
 - **AI-agent native** — local MCP server lets Claude Desktop, Claude Code, Cursor, and other MCP clients request keep-awake assertions directly via the `keep_awake` tool, with bearer-token auth
@@ -70,7 +71,9 @@ Any key present in the managed domain overrides the user's preference and locks 
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `enabled` | Bool | `true` | Master kill switch — set `false` to disable the app entirely |
+| `launchAtLogin` | Bool | *(user, on)* | Register Niacin as a login item so it starts with the computer. Unmanaged, this defaults to **on** and the user can turn it off in Settings. Set `false` to force it off fleet-wide, `true` to force it on and lock the toggle. |
 | `activateOnLaunch` | Bool | `false` | Force activation every time the app launches |
+| `launchActivationSeconds` | Integer | `0` *(indefinite)* | How long the on-launch activation lasts. `0` means indefinite. Still clamped by `maxDurationSeconds` and `allowIndefinite` — a value those forbid falls back to the longest permitted option. |
 | `allowIndefinite` | Bool | `true` | Permit indefinite (no timeout) activations |
 | `allowUserToDisable` | Bool | `true` | Whether the user can manually deactivate |
 | `disableQuit` | Bool | `false` | Remove Quit from the menu bar menu |
@@ -94,6 +97,10 @@ A typical enterprise deployment that keeps the system awake but enforces screen 
 
     <!-- App is enabled for use -->
     <key>enabled</key>
+    <true/>
+
+    <!-- Starts with the computer, and activates as soon as it launches -->
+    <key>launchAtLogin</key>
     <true/>
 
     <!-- Users can turn it off, but it activates automatically on launch -->

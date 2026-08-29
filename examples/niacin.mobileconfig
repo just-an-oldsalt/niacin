@@ -44,9 +44,19 @@
                                 <key>enabled</key>
                                 <true/>
 
+                                <!-- Start Niacin automatically at login. Omit this key to
+                                     leave it user-controlled (it defaults to on). -->
+                                <key>launchAtLogin</key>
+                                <true/>
+
                                 <!-- Activate automatically when the app launches at login. -->
                                 <key>activateOnLaunch</key>
                                 <true/>
+
+                                <!-- ...and hold that activation for 30 minutes.
+                                     Use 0 for an indefinite on-launch session. -->
+                                <key>launchActivationSeconds</key>
+                                <integer>1800</integer>
 
                                 <!-- Users can still manually deactivate from the menu. -->
                                 <key>allowUserToDisable</key>

@@ -77,6 +77,28 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+// The menu bar glyph: a vitamin capsule, outlined when idle and filled when
+// Niacin is holding the system awake — mirroring the outline/fill convention
+// of SF Symbols. Both variants are vector PDFs on an identical 18pt canvas
+// (see `scripts/generate-menubar-glyphs.swift`), marked as template images so
+// macOS tints them for light and dark menu bars.
+//
+// The error state deliberately stays on the system warning symbol: it needs
+// to read as "something is wrong", not as a Niacin brand mark.
+private struct MenuBarGlyph: View {
+    let hasError: Bool
+    let isKeepingAwake: Bool
+
+    var body: some View {
+        if hasError {
+            Image(systemName: "exclamationmark.triangle.fill")
+        } else {
+            Image(isKeepingAwake ? "MenuBarCapsuleFill" : "MenuBarCapsule")
+                .renderingMode(.template)
+        }
+    }
+}
+
 @main
 struct NiacinApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
@@ -88,10 +110,9 @@ struct NiacinApp: App {
                 .environment(appState)
         } label: {
             HStack(spacing: 4) {
-                Image(systemName:
-                    appState.preventer.lastError != nil ? "exclamationmark.triangle.fill" :
-                    appState.isKeepingAwake ? "cup.and.saucer.fill" :
-                    "cup.and.saucer"
+                MenuBarGlyph(
+                    hasError: appState.preventer.lastError != nil,
+                    isKeepingAwake: appState.isKeepingAwake
                 )
                 if let countdown = appState.countdownText {
                     Text(countdown)

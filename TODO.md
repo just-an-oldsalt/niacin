@@ -4,11 +4,22 @@ Working list. Effort estimates: S / M / L. ★ = distinctive vs. competitors (Am
 
 ---
 
-## v2.1 — remaining before cut
+## Current cut — remaining before release
 
-- **Better menu bar icon** ★ — currently `cup.and.saucer` / `cup.and.saucer.fill` SF Symbols. Replace with a custom template PNG/PDF in the asset catalogue (must be `isTemplate = true` so dark/light menu bars both tint correctly). A pill / vitamin-capsule glyph leans into the "niacin = vitamin B3" name. Optional: countdown badge or timer ring while a timed session is running. (S–M)
-- **Version bump + release** — `MARKETING_VERSION` 2.0 → 2.1, `CURRENT_PROJECT_VERSION` 11 → 12; run `scripts/release.sh 2.1`; tag and publish GitHub release for the Enterprise channel; archive the MAS configuration in Xcode and submit to App Store Connect. Full runbook in `RELEASING.md`. (S)
 - **MAS metadata** — update App Store Connect subtitle to avoid Apple trademark terms (no "Mac" / "macOS") — see `RELEASING.md`. Generate App Store screenshots, write the description, fill in the localised metadata. (S)
+- **Version bump + release** — `MARKETING_VERSION` 2.1 → 2.2, `CURRENT_PROJECT_VERSION` 12 → 13; run `scripts/release.sh 2.2`. Full runbook in `RELEASING.md`. (S)
+- **Optional icon follow-on** — countdown badge or timer ring on the menu bar glyph while a timed session is running. (S–M)
+
+---
+
+## macOS 27 (Golden Gate) readiness
+
+Verified 2026-08-29 against Xcode 27.0 beta 6 / macOS 27.0 SDK / Swift 6.4: **builds and tests clean, zero source warnings.** None of Golden Gate's headline deprecations touch Niacin — no `PreviewProvider`, no SiriKit, no On-Demand Resources — and the Apple-silicon-only cutover costs nothing since the project has no `ARCHS` override.
+
+Still outstanding:
+
+- **Runtime verification on macOS 27** — compiling against the SDK does not exercise `IOPMAssertionCreateWithName`, the App Sandbox profile, or the loopback MCP listener. Needs the app actually running on a 27 install or VM. (S)
+- **Swift 6 language mode** — `SWIFT_VERSION` is still 5.0 while the code already uses `@Observable`, `@MainActor` and `nonisolated(unsafe)`. Building with `SWIFT_VERSION=6` today gives **one error** (`ManagedPreferences.swift:20` — main-actor-isolated default value in a `nonisolated(unsafe)` context) plus a contained cluster of warnings in `PolicyWatcher.swift`, where the kqueue `DispatchSource` closures touch main-actor state. Bounded, one-sitting work. (M)
 
 ---
 
@@ -81,9 +92,22 @@ Cross-cutting items that don't fit cleanly into one stream.
 
 ## Code health
 
-- (nothing pressing — Sparkle/sandbox tension dissolved in v2.1; Enterprise + MAS configurations now coexist in a single target via `MAS_BUILD` compilation condition.)
+- (nothing pressing — the Sparkle/sandbox tension dissolved in v2.1. Both distribution channels ship the *same* binary: one target, one `Release` configuration, one bundle ID, and no conditional compilation. They differ only in signing identity and distribution mechanism — `RELEASING.md` has this right. An earlier version of this note claimed the two coexisted via a `MAS_BUILD` compilation condition; there is no such condition, and `DEBUG` is the only one the project defines.)
+- Swift 6 language mode is tracked under **macOS 27 (Golden Gate) readiness** above, not here.
 
 ---
+
+## Shipped in v2.2 (for the changelog)
+
+For the release notes:
+
+- ★ **Starts with your computer** — Niacin registers itself as a login item via `SMAppService` on first run. On by default (a keep-awake utility that isn't running can't keep anything awake), user-disableable in Settings, and lockable either way from MDM via the new `launchAtLogin` key. Handles the `.requiresApproval` state with a link straight to the Login Items pane.
+- **On-launch duration picker** — `activateOnLaunch` no longer implies an indefinite session. A new picker in Settings chooses how long that automatic activation lasts, offering exactly the durations the menu offers, with a matching `launchActivationSeconds` managed key. Values that `maxDurationSeconds` / `allowIndefinite` forbid degrade to the longest permitted option instead of overrunning the cap.
+- ★ **Custom menu bar glyph** — replaces the `cup.and.saucer` SF Symbols with a vitamin-capsule mark: outlined when idle, filled when holding the system awake. Vector PDF template images, regenerable via `scripts/generate-menubar-glyphs.swift`. The error state deliberately stays on the system warning symbol.
+- **Fixed: `sweepOrphanCaffeinate` failed on every launch** — the launch-time sweep shelled out to `/bin/sh`, which App Sandbox has forbidden since v2.1, so it errored every time. It was also wrong on its own terms: it would have killed the user's own `caffeinate` processes. Removed — IOKit assertions release with the process, which is why `caffeinate` was dropped in the first place.
+- **Fixed: the test target hadn't compiled since v2.1** — `niacinTests` still referenced `ManagedPreferences.disableAutoUpdate`, removed with Sparkle, so CI was red on `main` and no test had run since. Obsolete test removed.
+- **Fixed: CI could never run on GitHub** — runners hold no signing identity, so the project's automatic signing against team 346JJCHZP7 failed every build with `No signing certificate "Mac Development" found`. It was masked by the test target not compiling: CI died earlier, at the compile step, and never reached signing. Now builds ad-hoc signed (the sandbox entitlement still applies, which several tests depend on), with the runner image and Xcode pinned so a `macos-latest` roll to Xcode 27 can't silently change the SDK.
+- **Fixed: power-assertion tests were passing vacuously** — the test helpers shelled out to `pmset -g assertions` (same sandbox block as above), so they saw empty output: positive assertions failed and, worse, negative ones passed for the wrong reason. Replaced with in-process `IOPMCopyAssertionsByProcess`.
 
 ## Shipped in v2.1 (for the changelog)
 

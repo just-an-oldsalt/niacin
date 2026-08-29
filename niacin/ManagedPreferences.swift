@@ -44,6 +44,20 @@ struct ManagedPreferences {
     // Force activation when the app launches
     static var activateOnLaunch: Bool?       { bool("activateOnLaunch") }
 
+    // How long the automatic on-launch activation lasts, in seconds.
+    // 0 (or any non-positive value) means indefinite, matching the default.
+    // nil means user-controlled. Still subject to `maxDurationSeconds` and
+    // `allowIndefinite` — a value those forbid falls back to the longest
+    // permitted option.
+    static var launchActivationSeconds: Int? { int("launchActivationSeconds") }
+
+    // Register Niacin as a login item so it starts with the computer.
+    // nil means user-controlled, in which case it defaults to on — a
+    // keep-awake utility that isn't running can't keep anything awake, and
+    // `activateOnLaunch` is meaningless without something to do the launching.
+    // Set false to force it off fleet-wide.
+    static var launchAtLogin: Bool?          { bool("launchAtLogin") }
+
     // Whether the user can activate indefinitely (no time limit)
     static var allowIndefinite: Bool         { bool("allowIndefinite") ?? true }
 
@@ -54,11 +68,11 @@ struct ManagedPreferences {
     static var disableQuit: Bool             { bool("disableQuit") ?? false }
 
     // Lock the display-sleep toggle; nil means user-controlled
-    // When false, the display stays on (-d flag added to caffeinate)
+    // When false, the display stays on (display-sleep assertion held too)
     static var allowDisplaySleep: Bool?      { bool("allowDisplaySleep") }
 
     // Lock the device-lock-prevention toggle; nil means user-controlled
-    // When true, forces -d on caffeinate regardless of allowDisplaySleep
+    // When true, the display-sleep assertion is held regardless of allowDisplaySleep
     static var preventDeviceLock: Bool?      { bool("preventDeviceLock") }
 
     // Enforce deactivation on fast-user-switch; nil means user-controlled
